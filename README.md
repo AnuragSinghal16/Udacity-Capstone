@@ -1,131 +1,156 @@
 # Immigration Data Engineering Capstone Project
 
-## Project Goal
+## Project Overview
 
-The goal of this project is to design and implement a data pipeline and data warehouse that integrates multiple datasets related to immigration to the United States.
-The warehouse is modeled using a star schema to enable fast, flexible analytical queries that can support reporting, policy research, and trend analysis.
+The purpose of this project is to design and implement a data warehouse solution for analyzing U.S. immigration trends in relation to city demographics, airport activity, and temperature data. The final data model enables analytics-ready queries to study questions like:
 
-**Key business questions this project enables:**
+1. What are the top U.S. entry ports by immigration volume?
+2. How do immigration trends vary by city demographics?
+3. Do immigration patterns correlate with seasonal temperature changes?
 
-1. How many immigrants entered the U.S. over time (by year, month, state)?
-2. Which cities and airports process the highest number of arrivals?
-3. How does immigration correlate with demographics (population, foreign-born residents)?
-4. How does immigration correlate with temperature patterns across U.S. cities?
+The solution uses:
+
+1. AWS S3 for raw data storage
+2. Amazon Redshift as the data warehouse
+3. Python & SQL for ETL pipelines
+4. Data quality checks to ensure reliable outputs
 
 ## Datasets
 
-The project integrates the following datasets:
+This project uses four datasets (all provided by Udacity):
 
-`I94 Immigration Data (provided by US National Tourism and Trade Office)`
+`Immigration Data` (SAS parquet, ~3M+ rows/month) - Stored in S3, partitioned by month/year; Fact source for immigration entries into the U.S.
 
-~3M records per month in 2016. Includes immigrant ID, age, gender, visa type, arrival/departure dates, port of entry, etc.
+`U.S. City Demographics` (CSV) - Contains population, median age, race distribution, foreign-born statistics per city.
 
-`U.S. City Demographics (Open data, census-based)`
+`Airport Codes` (CSV) - Metadata on U.S. airports including IATA codes, names, and municipalities.
 
-Provides city-level demographics such as population, foreign-born count, median age.
-
-`Global Land Temperatures by City (Kaggle / Berkeley Earth)`
-
-Includes average temperature data by city and date.
-
-`Airport Codes (Open data, from DataHub.io)`
-
-Provides airport codes, names, cities, and states.
+`Global Land Temperatures` (CSV) - Historical temperature data by city, useful for contextual analysis.
 
 ## Data Model
 
-The warehouse is designed as a star schema:
+Schema: Star Schema
 
 ### Fact Table
 
-`immigration`: Records immigration events (arrival/departure).
+`immigration`
+
+1. Grain: one record per immigrant entry into the U.S.
+2. Key fields: `immigration_id`, `year`, `month`, `city_code`, `state_code`
 
 ### Dimension Tables
 
-`city`: U.S. city-level demographics.
+1. cities: demographics info per U.S. city
+2. airports: metadata about airports by city/state
+3. temperatures: temperature readings by city and date
 
-`airport`: Airport details and locations.
-
-`temperature`: Historical temperature data by city/date.
-
-`time`: Timestamps broken down into day, week, month, year, weekday.
-
-See schema diagram:
+### Why Star Schema?
 
 <img width="645" height="523" alt="star_schema" src="https://github.com/user-attachments/assets/bfaf13c8-efd3-4afc-bf5d-0eb0b361440f" />
 
 This design was chosen because:
 
-Star schemas are optimized for OLAP-style queries (aggregations, roll-ups).
-Keeps fact table lean while enabling joins with rich dimensions.
-Easy to extend with additional dimensions (e.g., visa categories).
+1. Star schemas are optimized for OLAP-style queries (aggregations, roll-ups).
+2. Keeps fact table lean while enabling joins with rich dimensions.
+3. Easy to extend with additional dimensions (e.g., visa categories).
+
+## Data Dictionary
+
+1. `immigration`
+
+| Column          | Type    | Description                           |
+| --------------- | ------- | ------------------------------------- |
+| immigration\_id | BIGINT  | Unique identifier for immigrant entry |
+| year            | INT     | Year of arrival                       |
+| month           | INT     | Month of arrival                      |
+| city\_code      | VARCHAR | Port of entry city code               |
+| state\_code     | VARCHAR | Destination state                     |
+| gender          | VARCHAR | Gender of immigrant                   |
+| age             | INT     | Age of immigrant                      |
+| visa\_number    | BIGINT  | Visa reference number                 |
+| arrival\_date   | DATE    | Date of arrival                       |
+| departure\_date | DATE    | Date of departure                     |
+
+2. `cities`
+
+| Column            | Type    | Description                      |
+| ----------------- | ------- | -------------------------------- |
+| city              | VARCHAR | City name                        |
+| state             | VARCHAR | U.S. state                       |
+| median\_age       | FLOAT   | Median age                       |
+| total\_population | INT     | Population size                  |
+| foreign\_born     | INT     | Number of foreign-born residents |
+
+3. `airports`
+
+| Column      | Type    | Description               |
+| ----------- | ------- | ------------------------- |
+| airport\_id | VARCHAR | Unique airport identifier |
+| name        | VARCHAR | Airport name              |
+| city        | VARCHAR | City served               |
+| state       | VARCHAR | State code                |
+| iata\_code  | VARCHAR | IATA code                 |
+
+4. `temperatures`
+
+| Column           | Type    | Description         |
+| ---------------- | ------- | ------------------- |
+| city             | VARCHAR | City name           |
+| country          | VARCHAR | Country             |
+| dt               | DATE    | Observation date    |
+| avg\_temperature | FLOAT   | Average temperature |
+
+## ETL Pipeline
+
+1. **Staging**
+
+  - Data loaded from S3 into staging tables in Redshift.
+  - COPY command handles efficient bulk loading.
+
+2. **Transformation**
+
+  - Convert SAS dates to standard SQL dates.
+  - Normalize city/state codes.
+  - Filter invalid/null values.
+
+3. **Load into Analytics Tables**
+   
+  - Data inserted into final fact and dimension tables.
+  - Ensures referential integrity and analytical usability.
+
+### Data Quality Checks
+Two quality checks are implemented in scripts/quality_checks.py:
+
+1. Row Count Check → verifies that each table has records (immigration, cities, airports, temperatures).
+2. Column Null Check → ensures that critical columns (e.g., immigration.immigration_id, cities.city) are not entirely NULL.
+
+## Execution
+
+1. Run table creation:
+
+`python create_tables.py`
+
+2. Run ETL pipeline:
+
+`python etl.py`
+
+3. Quality checks run automatically at the end of ETL
 
 
-4. Tools & Technologies
+## Future Scenarios
 
-`Amazon Redshift`: Cloud data warehouse for scalable storage and analytics.
-`S3`: Data lake storage for raw and staging data.
-`Python (psycopg2)`: ETL orchestration scripts.
-`SQL (Redshift)`: Data modeling, staging, and transformation.
-`Airflow (optional)`: Could orchestrate DAGs for production pipelines.
-`Spark (optional)`: Could be used for preprocessing very large raw files before Redshift load.
+1. *If the data was increased by 100x*
 
-5. ETL Pipeline Steps
+- Use distributed processing (Spark on EMR) to pre-process large immigration datasets.
+- Partition staging tables by year/month for parallelism.
+- Consider Redshift Spectrum or Athena for querying data directly from S3.
 
-Extract: Data is stored in S3 (CSV/Parquet).
+2. *If pipelines must run daily by 7am*
 
-Load Staging Tables: COPY commands load data into Redshift staging tables.
+- Use Apache Airflow to orchestrate ETL jobs with DAG scheduling.
+- Airflow ensures retries, monitoring, and alerts on failure.
 
-Transform & Load Analytics Tables: Data inserted into fact/dim tables using SQL joins and transformations.
+3. *If the database must support 100+ concurrent users*
 
-Data Quality Checks:
-
-Row count checks ensure no empty tables.
-
-Null checks ensure primary keys are not null.
-
-6. Data Quality Issues Found
-
-During exploration:
-
-Some immigration records had null arrival dates.
-
-Some trips had invalid passenger counts or ages.
-
-Temperature data had missing values in certain years.
-
-Demographics data had duplicate city entries.
-
-These were handled by filtering, removing nulls, and deduplicating during ETL.
-
-7. Update Frequency
-
-The data should be updated monthly because:
-
-Immigration data is published monthly.
-
-Demographics and airport data are relatively static.
-
-Temperature data is daily, but aggregating monthly balances granularity and storage efficiency.
-
-8. Future Scenarios
-
-If the data was increased by 100x:
-
-Use Apache Spark for distributed preprocessing of raw data before loading into Redshift.
-
-Partition data in S3 by year/month to improve load performance.
-
-If the pipelines were run daily by 7am:
-
-Orchestrate with Apache Airflow DAGs.
-
-Schedule ETL tasks to run in sequence (staging → transform → quality checks).
-
-If the database needed to be accessed by 100+ people:
-
-Scale Redshift cluster by adding nodes.
-
-Use Redshift Spectrum or Athena for ad-hoc queries directly on S3.
-
-Implement user roles and permissions to control access.
+- Enable Redshift RA3 with concurrency scaling (auto-scaling clusters).
+- Alternatively, consider Snowflake or BigQuery for higher elasticity.
